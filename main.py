@@ -1,6 +1,5 @@
 from fastapi import FastAPI, UploadFile, File, Request
 import os
-import ssl
 import subprocess
 import requests
 import base64
@@ -15,6 +14,14 @@ from pipeline.teste_envio_email import run as teste_email_run
 app = FastAPI()
 
 BASE_CLIENTES = "/app/clientes"
+
+
+def normalizar_idioma(idioma: str | None) -> str:
+    idioma_limpo = (idioma or "PT").strip().upper()
+    if idioma_limpo not in {"PT", "EN"}:
+        return "PT"
+    return idioma_limpo
+
 
 # ============================================================
 # STATUS DA API
@@ -37,7 +44,7 @@ def health():
 
 
 # ============================================================
-# TESTE DE ENVIO DE E‑MAIL
+# TESTE DE ENVIO DE E-MAIL
 # ============================================================
 
 @app.get("/teste-email")
@@ -46,7 +53,7 @@ def teste_email():
 
 
 # ============================================================
-# UPLOAD DE ARQUIVOS CSV
+# UPLOAD DE ARQUIVOS CSV / EXCEL
 # ============================================================
 
 @app.post("/upload/{cliente}/{campo}")
@@ -56,43 +63,37 @@ async def upload_arquivo(cliente: str, campo: str, arquivo: UploadFile = File(..
 
     os.makedirs(pasta_entrada, exist_ok=True)
 
-
     # Remove versões anteriores do mesmo arquivo
-
     for ext in [".csv", ".xlsx", ".xls"]:
-
         arquivo_antigo = os.path.join(
             pasta_entrada,
             f"{campo}{ext}"
         )
-
         if os.path.exists(arquivo_antigo):
             os.remove(arquivo_antigo)
 
     # Descobre a extensão real do arquivo enviado
     extensao = os.path.splitext(
-        arquivo.filename
+        arquivo.filename or ""
     )[1].lower()
 
     # Salva mantendo a extensão original
-
     caminho_arquivo = os.path.join(
         pasta_entrada,
         f"{campo}{extensao}"
     )
 
-    
     with open(caminho_arquivo, "wb") as f:
         f.write(await arquivo.read())
 
     return {
         "status": "OK",
-        "mensagem": f"Arquivo {campo}.csv recebido para o cliente {cliente}"
+        "mensagem": f"Arquivo {campo}{extensao} recebido para o cliente {cliente}"
     }
 
 
 # ============================================================
-# FUNÇÃO DE ENVIO DE E‑MAIL DE ERRO (RESEND API)
+# FUNÇÃO DE ENVIO DE E-MAIL DE ERRO (RESEND API)
 # ============================================================
 
 def enviar_email_erro(
@@ -101,11 +102,7 @@ def enviar_email_erro(
     mensagem_erro,
     idioma_cliente
 ):
-
-
-
     api_key = os.getenv("RESEND_API_KEY")
-
 
     if not api_key:
         print("ERRO: RESEND_API_KEY não encontrada.")
@@ -124,9 +121,6 @@ def enviar_email_erro(
         mensagem_erro=mensagem_erro
     )
 
-
-
-
     payload = {
         "from": "MUPE Consultoria <vladimir.lima@mupeconsult.com>",
         "to": [email_destino],
@@ -140,27 +134,20 @@ def enviar_email_erro(
     }
 
     try:
-
         r = requests.post(
             "https://api.resend.com/emails",
             json=payload,
             headers=headers
-            
         )
-
         print("RESEND ERRO - Status:", r.status_code)
         print("RESEND ERRO - Resposta:", r.text)
-
     except Exception as e:
         print("ERRO ao enviar email de erro:", e)
 
 
-
 # ============================================================
-# FUNÇÃO DE ENVIO DE E‑MAIL (RESEND API)
+# FUNÇÃO DE ENVIO DE E-MAIL (RESEND API)
 # ============================================================
-
-
 
 def enviar_email_resend(
     nome_cliente,
@@ -168,16 +155,12 @@ def enviar_email_resend(
     anexos,
     idioma_cliente
 ):
-
-
-
     api_key = os.getenv("RESEND_API_KEY")
-    
+
     if not api_key:
         print("ERRO: RESEND_API_KEY não encontrada no ambiente Railway.")
         return
-        
-        
+
     assunto = t(
         "emails.principal_assunto",
         idioma_cliente
@@ -191,8 +174,6 @@ def enviar_email_resend(
     ).format(
         nome_cliente=nome_cliente
     )
-            
-
 
     lista_anexos = []
     for arquivo in anexos:
@@ -224,8 +205,7 @@ def enviar_email_resend(
             "https://api.resend.com/emails",
             json=payload,
             headers=headers
-        )    
-        
+        )
         print("RESEND — Status:", r.status_code)
         print("RESEND — Resposta:", r.text)
     except Exception as e:
@@ -238,23 +218,16 @@ def enviar_email_resend(
 
 @app.post("/processar/{cliente}")
 def processar(request: Request, cliente: str):
-
     email_cliente = request.query_params.get("email")
-    nome_cliente = request.query_params.get("nome")
-    
-    idioma_cliente = request.query_params.get(
-        "idioma",
-        "PT"
+    nome_cliente = request.query_params.get("nome") or ""
+    idioma_cliente = normalizar_idioma(
+        request.query_params.get("idioma", "PT")
     )
-    
+
     print("CLIENTE:", cliente)
     print("NOME:", nome_cliente)
     print("EMAIL:", email_cliente)
     print("IDIOMA:", idioma_cliente)
-
-    
-    
-    
 
     if not email_cliente:
         return {
@@ -263,79 +236,50 @@ def processar(request: Request, cliente: str):
         }
 
     pasta_cliente = os.path.join(BASE_CLIENTES, cliente)
-
-    # Cria as pastas necessárias
     pasta_entrada = os.path.join(pasta_cliente, "entrada")
     pasta_processamento = os.path.join(pasta_cliente, "processamento")
     pasta_saida = os.path.join(pasta_cliente, "saida")
     pasta_logs = os.path.join(pasta_cliente, "logs")
 
-    os.makedirs(pasta_entrada, exist_ok=True)
-    os.makedirs(pasta_processamento, exist_ok=True)
-    os.makedirs(pasta_saida, exist_ok=True)
-    os.makedirs(pasta_logs, exist_ok=True)
+    for pasta in (pasta_entrada, pasta_processamento, pasta_saida, pasta_logs):
+        os.makedirs(pasta, exist_ok=True)
 
     print("PROCESSAMENTO AGENDADO — rodará em background")
 
-    # ============================================================
-    # DISPARA O PROCESSAMENTO EM BACKGROUND
-    # ============================================================
-
-    subprocess.Popen([
-        "python3",
-        "-c",
-        f"""
+    codigo_sub = f"""
 import os
+import glob
 from pipeline.apato_000_master_pipeline import processar_cliente
 from main import enviar_email_resend, enviar_email_erro
 
-
-cliente = '{cliente}'          # ← ID correto
-email_cliente = '{email_cliente}'
-nome_cliente = '{nome_cliente}'  # ← nome correto
-idioma_cliente = '{idioma_cliente}'
+cliente = {cliente!r}
+email_cliente = {email_cliente!r}
+nome_cliente = {nome_cliente!r}
+idioma_cliente = {idioma_cliente!r}
 
 print("IDIOMA NO SUBPROCESSO:", idioma_cliente)
 
-pasta_cliente = '/app/clientes/' + cliente
+pasta_cliente = os.path.join({BASE_CLIENTES!r}, cliente)
+pasta_saida = os.path.join(pasta_cliente, "saida")
 
-
-with open(
-    os.path.join(pasta_cliente, "idioma.txt"),
-    "w",
-    encoding="utf-8"
-) as f:
-
+with open(os.path.join(pasta_cliente, "idioma.txt"), "w", encoding="utf-8") as f:
     f.write(idioma_cliente)
 
-
+# Limpa arquivos anteriores da pasta de saída para evitar anexos misturados
+for arq_antigo in glob.glob(os.path.join(pasta_saida, "*")):
+    if os.path.isfile(arq_antigo):
+        os.remove(arq_antigo)
 
 try:
-
-    processar_cliente(pasta_cliente)
-
-    
-
-    import glob
-
-    pasta_saida = f"/app/clientes/{cliente}/saida"
-    anexos = glob.glob(f"{pasta_saida}/*")
-
-
-
+    processar_cliente(pasta_cliente, idioma_cliente)
+    anexos = [p for p in glob.glob(os.path.join(pasta_saida, "*")) if os.path.isfile(p)]
     enviar_email_resend(
         nome_cliente,
         email_cliente,
         anexos,
         idioma_cliente
     )
-
-
-
-
 except Exception as e:
-
-
     enviar_email_erro(
         nome_cliente,
         email_cliente,
@@ -343,14 +287,12 @@ except Exception as e:
         idioma_cliente
     )
 
-
-
-
 print("PROCESSAMENTO + EMAIL FINALIZADOS")
-        """
-    ])
+"""
+
+    subprocess.Popen(["python3", "-c", codigo_sub])
 
     return {
         "status": "OK",
-        "mensagem": "Processamento iniciado em background. O e‑mail será enviado automaticamente."
+        "mensagem": "Processamento iniciado em background. O e-mail será enviado automaticamente."
     }

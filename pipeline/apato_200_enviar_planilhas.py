@@ -103,7 +103,7 @@ def processar_clientes():
             "Vladimir Lima\n"
             "MUPE Consultoria\n"
             "E-mail: vladimir.lima.mupe.consultoria@gmail.com\n"
-            "Celular: 19 99783 5054\n"
+            "WhatsApp: 19 99783 5054\n"
         )
 
         enviar_email(email_cliente, mensagem, arquivos_saida, pasta_cliente)

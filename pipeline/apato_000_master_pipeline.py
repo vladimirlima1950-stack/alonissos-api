@@ -14,11 +14,30 @@ import duckdb
 sys.path.append(os.path.join(os.path.dirname(__file__), "pipeline"))
 
 
+def resolver_idioma(pasta_cliente, idioma=None):
+    if idioma:
+        idioma_limpo = str(idioma).strip().upper()
+        if idioma_limpo in {"PT", "EN"}:
+            return idioma_limpo
+
+    arquivo_idioma = os.path.join(pasta_cliente, "idioma.txt")
+    if os.path.isfile(arquivo_idioma):
+        try:
+            with open(arquivo_idioma, "r", encoding="utf-8") as f:
+                lido = f.read().strip().upper()
+                if lido in {"PT", "EN"}:
+                    return lido
+        except Exception:
+            pass
+
+    return "PT"
+
+
 # ============================================================
 # Função para processar UM cliente
 # ============================================================
 
-def processar_cliente(pasta_cliente):
+def processar_cliente(pasta_cliente, idioma=None):
     pasta_processamento = os.path.join(pasta_cliente, "processamento")
     pasta_logs = os.path.join(pasta_cliente, "logs")
     caminho_banco = os.path.join(pasta_processamento, "previsao.duckdb")
@@ -26,6 +45,7 @@ def processar_cliente(pasta_cliente):
     os.makedirs(pasta_processamento, exist_ok=True)
     os.makedirs(pasta_logs, exist_ok=True)
 
+    idioma_ativo = resolver_idioma(pasta_cliente, idioma)
     log_file = os.path.join(pasta_logs, "pipeline_log.txt")
 
     def log(msg):
@@ -50,7 +70,7 @@ def processar_cliente(pasta_cliente):
         return
 
     log("==============================================")
-    log(f"INÍCIO DO PROCESSAMENTO DO CLIENTE: {pasta_cliente}")
+    log(f"INÍCIO DO PROCESSAMENTO DO CLIENTE: {pasta_cliente} (IDIOMA: {idioma_ativo})")
     log("==============================================")
 
     # ============================================================
@@ -151,8 +171,6 @@ def processar_cliente(pasta_cliente):
         "apato_mrp_calculo",
         "apato_mrp_gera_planilha_visual",
         # "apato_envia_plan_mrp",
-
-
     ]
 
     # ============================================================
@@ -167,7 +185,10 @@ def processar_cliente(pasta_cliente):
 
         try:
             modulo = importlib.import_module(f"pipeline.{programa}")
-            modulo.run(pasta_cliente)
+            try:
+                modulo.run(pasta_cliente, idioma_ativo)
+            except TypeError:
+                modulo.run(pasta_cliente)
 
             evento = "OK"
             log(f"{programa} concluído.")
@@ -176,22 +197,13 @@ def processar_cliente(pasta_cliente):
             evento = f"ERRO: {e}"
             log(f"ERRO ao executar {programa}: {evento}")
             log("Pipeline interrompido para este cliente.")
-            
+
             fim = datetime.now()
             con = duckdb.connect(caminho_banco, read_only=False)
-            
             con.execute(
                 "INSERT INTO tb_tempo_programa VALUES (?, ?, ?, ?)",
                 [programa, inicio, fim, evento]
             )
-            
-            
-            
-            
-            
-          
-
-           
             con.close()
             raise
 
@@ -217,8 +229,7 @@ def processar_cliente(pasta_cliente):
 # Execução direta (modo desktop)
 # ============================================================
 
-def apato_000_master_pipeline():
-
+def apato_000_master_pipeline(idioma="PT"):
     base_clientes = "/app/clientes"
     clientes = [
         os.path.join(base_clientes, nome)
@@ -233,7 +244,7 @@ def apato_000_master_pipeline():
     print("\nIniciando processamento sequencial...\n")
 
     for cliente in clientes:
-        processar_cliente(cliente)
+        processar_cliente(cliente, idioma=idioma)
 
     print("\n=== PIPELINE COMPLETO ===")
 
