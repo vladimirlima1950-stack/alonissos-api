@@ -5,9 +5,25 @@ from openpyxl.styles import Alignment, Font, numbers
 from pipeline.translation import t, ler_idioma
 
 
+def obter_nome_arquivo_saida(chave_relatorio, idioma="PT"):
+    lang = (idioma or "PT").strip().upper()
+    en = lang == "EN"
+    nomes = {
+        "mrp": ("mrp.xlsx", "mrp.xlsx"),
+        "apres1": ("tabela_apres1.xlsx", "summary_table_1.xlsx"),
+        "apres2": ("tabela_apres2.xlsx", "summary_table_2.xlsx"),
+        "demandas_previsoes": ("tabela_demandas_previsoes.xlsx", "demand_forecasts.xlsx"),
+        "estoques_seguranca": ("tabela_estoques_seguranca.xlsx", "safety_stocks.xlsx"),
+        "estoques_valores": ("tabela_estoques_valores.xlsx", "inventory_values.xlsx"),
+    }
+    nome_pt, nome_en = nomes[chave_relatorio]
+    return nome_en if en else nome_pt
+
+
 def run(pasta_cliente):
-    
+
     idioma = ler_idioma(pasta_cliente)
+    en = (idioma or "PT").strip().upper() == "EN"
 
     pasta_saida = os.path.join(pasta_cliente, "saida")
     os.makedirs(pasta_saida, exist_ok=True)
@@ -16,17 +32,18 @@ def run(pasta_cliente):
 
     con = duckdb.connect(caminho_duckdb, read_only=False)
 
-    # ============================================================
-    # CONSULTA AO BANCO DE DADOS
-    # ============================================================
-    df = con.execute("SELECT * FROM tb_dmd_fcst_res_fim").df()
+    try:
+        # ============================================================
+        # CONSULTA AO BANCO DE DADOS
+        # ============================================================
+        df = con.execute("SELECT * FROM tb_dmd_fcst_res_fim").df()
+    finally:
+        con.close()
 
     # ============================================================
     # Cabeçalhos e campos (mantidos exatamente como no PHP)
     # ============================================================
-    
-    
-    
+
     titulos = [
         t("columns.frequencia_pedidos", idioma),
         t("columns.importancia_faturamento", idioma),
@@ -72,15 +89,13 @@ def run(pasta_cliente):
         t("columns.corr_mais11", idioma)
     ]
 
-
-
     campos = [
-        'class_pedidos','class_valores','sku',
-        'corr_menos24','corr_menos23','corr_menos22','corr_menos21','corr_menos20','corr_menos19','corr_menos18',
-        'corr_menos17','corr_menos16','corr_menos15','corr_menos14','corr_menos13','corr_menos12','corr_menos11',
-        'corr_menos10','corr_menos9','corr_menos8','corr_menos7','corr_menos6','corr_menos5','corr_menos4','corr_menos3',
-        'corr_menos2','corr_menos1','corr','corr_mais1','corr_mais2','corr_mais3','corr_mais4','corr_mais5',
-        'corr_mais6','corr_mais7','corr_mais8','corr_mais9','corr_mais10','corr_mais11'
+        'class_pedidos', 'class_valores', 'sku',
+        'corr_menos24', 'corr_menos23', 'corr_menos22', 'corr_menos21', 'corr_menos20', 'corr_menos19', 'corr_menos18',
+        'corr_menos17', 'corr_menos16', 'corr_menos15', 'corr_menos14', 'corr_menos13', 'corr_menos12', 'corr_menos11',
+        'corr_menos10', 'corr_menos9', 'corr_menos8', 'corr_menos7', 'corr_menos6', 'corr_menos5', 'corr_menos4', 'corr_menos3',
+        'corr_menos2', 'corr_menos1', 'corr', 'corr_mais1', 'corr_mais2', 'corr_mais3', 'corr_mais4', 'corr_mais5',
+        'corr_mais6', 'corr_mais7', 'corr_mais8', 'corr_mais9', 'corr_mais10', 'corr_mais11'
     ]
 
     # ============================================================
@@ -88,6 +103,7 @@ def run(pasta_cliente):
     # ============================================================
     wb = Workbook()
     ws = wb.active
+    ws.title = "Demand Forecasts" if en else "Demandas e Previsoes"
 
     # Cabeçalhos
     for idx, titulo in enumerate(titulos, start=1):
@@ -129,7 +145,8 @@ def run(pasta_cliente):
     # ============================================================
     # SALVA ARQUIVO
     # ============================================================
-    caminho_arquivo = os.path.join(pasta_saida, "tabela_demandas_previsoes.xlsx")
+    nome_arquivo = obter_nome_arquivo_saida("demandas_previsoes", idioma)
+    caminho_arquivo = os.path.join(pasta_saida, nome_arquivo)
     wb.save(caminho_arquivo)
 
     print(f"Planilha gerada com sucesso em: {caminho_arquivo}")

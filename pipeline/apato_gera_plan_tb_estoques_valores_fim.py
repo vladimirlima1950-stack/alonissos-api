@@ -6,9 +6,24 @@ from openpyxl.styles import Alignment, Font, numbers
 from pipeline.translation import t, ler_idioma
 
 
-
 pd.set_option('display.max_columns', None)
 pd.set_option('display.width', 1000)
+
+
+def obter_nome_arquivo_saida(chave_relatorio, idioma="PT"):
+    lang = (idioma or "PT").strip().upper()
+    en = lang == "EN"
+    nomes = {
+        "mrp": ("mrp.xlsx", "mrp.xlsx"),
+        "apres1": ("tabela_apres1.xlsx", "summary_table_1.xlsx"),
+        "apres2": ("tabela_apres2.xlsx", "summary_table_2.xlsx"),
+        "demandas_previsoes": ("tabela_demandas_previsoes.xlsx", "demand_forecasts.xlsx"),
+        "estoques_seguranca": ("tabela_estoques_seguranca.xlsx", "safety_stocks.xlsx"),
+        "estoques_valores": ("tabela_estoques_valores.xlsx", "inventory_values.xlsx"),
+    }
+    nome_pt, nome_en = nomes[chave_relatorio]
+    return nome_en if en else nome_pt
+
 
 # ============================================================
 # Função para localizar colunas ignorando maiúsculas/minúsculas
@@ -30,10 +45,10 @@ def encontrar_coluna(con, tabela, palavra):
 def run(pasta_cliente):
 
     idioma = ler_idioma(pasta_cliente)
+    en = (idioma or "PT").strip().upper() == "EN"
 
     pasta_saida = os.path.join(pasta_cliente, "saida")
-
-
+    os.makedirs(pasta_saida, exist_ok=True)
 
     pasta_processamento = os.path.join(pasta_cliente, "processamento")
     caminho_banco = os.path.join(pasta_processamento, "previsao.duckdb")
@@ -83,9 +98,6 @@ def run(pasta_cliente):
         t("columns.perc_valor_estoque", idioma)
     ]
 
-
-
-
     campos = [
         col_class_ped, col_class_val, col_sku,
         col_qtde, col_custo, col_total, col_porc
@@ -96,6 +108,7 @@ def run(pasta_cliente):
     # ============================================================
     wb = Workbook()
     ws = wb.active
+    ws.title = "Inventory Values" if en else "Estoques Valores"
 
     # Cabeçalhos
     for idx, titulo in enumerate(titulos, start=1):
@@ -114,7 +127,6 @@ def run(pasta_cliente):
             cell = ws.cell(row=excel_row, column=col_idx)
             valor = row[campo]
 
-            # Alinhamento
             # Alinhamento
             if campo == col_sku:
                 cell.alignment = Alignment(horizontal="center")
@@ -139,7 +151,8 @@ def run(pasta_cliente):
     # ============================================================
     # Salva a planilha
     # ============================================================
-    caminho_planilha = os.path.join(pasta_saida, "tabela_estoques_valores.xlsx")
+    nome_arquivo = obter_nome_arquivo_saida("estoques_valores", idioma)
+    caminho_planilha = os.path.join(pasta_saida, nome_arquivo)
     wb.save(caminho_planilha)
 
     print(f"Planilha gerada com sucesso em: {caminho_planilha}")

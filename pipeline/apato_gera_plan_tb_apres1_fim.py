@@ -5,41 +5,56 @@ from openpyxl.styles import Alignment, Font, numbers
 from pipeline.translation import t, ler_idioma
 
 
+def obter_nome_arquivo_saida(chave_relatorio, idioma="PT"):
+    lang = (idioma or "PT").strip().upper()
+    en = lang == "EN"
+    nomes = {
+        "mrp": ("mrp.xlsx", "mrp.xlsx"),
+        "apres1": ("tabela_apres1.xlsx", "summary_table_1.xlsx"),
+        "apres2": ("tabela_apres2.xlsx", "summary_table_2.xlsx"),
+        "demandas_previsoes": ("tabela_demandas_previsoes.xlsx", "demand_forecasts.xlsx"),
+        "estoques_seguranca": ("tabela_estoques_seguranca.xlsx", "safety_stocks.xlsx"),
+        "estoques_valores": ("tabela_estoques_valores.xlsx", "inventory_values.xlsx"),
+    }
+    nome_pt, nome_en = nomes[chave_relatorio]
+    return nome_en if en else nome_pt
+
+
 def run(pasta_cliente):
 
     idioma = ler_idioma(pasta_cliente)
+    en = (idioma or "PT").strip().upper() == "EN"
 
     print("IDIOMA LIDO:", idioma)
 
     pasta_saida = os.path.join(pasta_cliente, "saida")
     os.makedirs(pasta_saida, exist_ok=True)
 
-
-
-
-
     caminho_duckdb = os.path.join(pasta_cliente, "processamento", "previsao.duckdb")
 
     con = duckdb.connect(caminho_duckdb, read_only=False)
 
-    # ============================================================
-    # CONSULTA AO BANCO
-    # ============================================================
-    df = con.execute("""
-        SELECT sku, ativo_inativo, class_pedidos, class_custo,
-               qtde_pedidos, porc_pedidos, custo_12meses,
-               porc_custo_12meses, custo_estoque, porc_custo_estoque,
-               giro_estoque_sku, cobertura_semanas_sku
-        FROM tb_apres1_fim
-    """).df()
+    try:
+        # ============================================================
+        # CONSULTA AO BANCO
+        # ============================================================
+        df = con.execute("""
+            SELECT sku, ativo_inativo, class_pedidos, class_custo,
+                   qtde_pedidos, porc_pedidos, custo_12meses,
+                   porc_custo_12meses, custo_estoque, porc_custo_estoque,
+                   giro_estoque_sku, cobertura_semanas_sku
+            FROM tb_apres1_fim
+        """).df()
+    finally:
+        con.close()
 
     # ============================================================
     # CRIA PLANILHA
     # ============================================================
     wb = Workbook()
     ws = wb.active
+    ws.title = "Summary Table 1" if en else "Tabela Apres 1"
 
-   
     headers = [
         t("columns.sku_numero", idioma),
         t("columns.ativo_inativo", idioma),
@@ -54,8 +69,6 @@ def run(pasta_cliente):
         t("columns.giro_estoque", idioma),
         t("columns.cobertura_semanas", idioma)
     ]
-   
-   
 
     ws.append(headers)
 
@@ -103,7 +116,8 @@ def run(pasta_cliente):
     # ============================================================
     # SALVA ARQUIVO
     # ============================================================
-    caminho_arquivo = os.path.join(pasta_saida, "tabela_apres1.xlsx")
+    nome_arquivo = obter_nome_arquivo_saida("apres1", idioma)
+    caminho_arquivo = os.path.join(pasta_saida, nome_arquivo)
     wb.save(caminho_arquivo)
 
     print(f"Planilha gerada com sucesso em: {caminho_arquivo}")

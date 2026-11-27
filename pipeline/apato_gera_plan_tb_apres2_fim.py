@@ -5,9 +5,25 @@ from openpyxl.styles import Alignment, Font, numbers
 from pipeline.translation import t, ler_idioma
 
 
+def obter_nome_arquivo_saida(chave_relatorio, idioma="PT"):
+    lang = (idioma or "PT").strip().upper()
+    en = lang == "EN"
+    nomes = {
+        "mrp": ("mrp.xlsx", "mrp.xlsx"),
+        "apres1": ("tabela_apres1.xlsx", "summary_table_1.xlsx"),
+        "apres2": ("tabela_apres2.xlsx", "summary_table_2.xlsx"),
+        "demandas_previsoes": ("tabela_demandas_previsoes.xlsx", "demand_forecasts.xlsx"),
+        "estoques_seguranca": ("tabela_estoques_seguranca.xlsx", "safety_stocks.xlsx"),
+        "estoques_valores": ("tabela_estoques_valores.xlsx", "inventory_values.xlsx"),
+    }
+    nome_pt, nome_en = nomes[chave_relatorio]
+    return nome_en if en else nome_pt
+
+
 def run(pasta_cliente):
 
     idioma = ler_idioma(pasta_cliente)
+    en = (idioma or "PT").strip().upper() == "EN"
 
     pasta_saida = os.path.join(pasta_cliente, "saida")
     os.makedirs(pasta_saida, exist_ok=True)
@@ -16,20 +32,23 @@ def run(pasta_cliente):
 
     con = duckdb.connect(caminho_duckdb, read_only=False)
 
-    # ============================================================
-    # CONSULTA AO BANCO DE DADOS
-    # ============================================================
-    df = con.execute("""
-        SELECT classe_de_pedidos, classe_de_custo, qtde_skus, porc_skus,
-               qtde_pedidos, porc_pedidos, custo_12meses, porc_custo_12meses,
-               custo_estoque, porc_custo_estoque, giro_do_estoque
-        FROM tb_apres2_fim
-    """).df()
+    try:
+        # ============================================================
+        # CONSULTA AO BANCO DE DADOS
+        # ============================================================
+        df = con.execute("""
+            SELECT classe_de_pedidos, classe_de_custo, qtde_skus, porc_skus,
+                   qtde_pedidos, porc_pedidos, custo_12meses, porc_custo_12meses,
+                   custo_estoque, porc_custo_estoque, giro_do_estoque
+            FROM tb_apres2_fim
+        """).df()
+    finally:
+        con.close()
 
     # ============================================================
     # CABEÇALHOS E CAMPOS (mantidos exatamente como no PHP)
     # ============================================================
-    
+
     colunas = [
         t("columns.frequencia_pedidos", idioma),
         t("columns.importancia_faturamento", idioma),
@@ -63,6 +82,7 @@ def run(pasta_cliente):
     # ============================================================
     wb = Workbook()
     ws = wb.active
+    ws.title = "Summary Table 2" if en else "Tabela Apres 2"
 
     # Cabeçalhos
     for idx, titulo in enumerate(colunas, start=1):
@@ -101,7 +121,8 @@ def run(pasta_cliente):
     # ============================================================
     # SALVA ARQUIVO
     # ============================================================
-    caminho_arquivo = os.path.join(pasta_saida, "tabela_apres2.xlsx")
+    nome_arquivo = obter_nome_arquivo_saida("apres2", idioma)
+    caminho_arquivo = os.path.join(pasta_saida, nome_arquivo)
     wb.save(caminho_arquivo)
 
     print(f"Planilha gerada com sucesso em: {caminho_arquivo}")
