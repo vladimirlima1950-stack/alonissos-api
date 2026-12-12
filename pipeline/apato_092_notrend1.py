@@ -39,6 +39,111 @@ def run(pasta_cliente):
         WHERE tb_A_nonsazon12_notrend_fase1.sku = tb_aux22.sku
     """)
 
+
+    # ============================================================
+    # Fase 1.6 — Segunda limpeza de outliers
+    # Aplicada apenas aos SKUs Não Sazonais + Sem Tendência
+    # com alta variabilidade (CV > 1,50)
+    # ============================================================
+
+    # estatísticas por SKU
+
+    con.execute("DROP TABLE IF EXISTS tb_zscore2_stats")
+
+    con.execute("""
+        CREATE TABLE tb_zscore2_stats AS
+        SELECT
+            sku,
+            AVG(qtde_pedida) AS media_z2,
+            COALESCE(
+                STDDEV_POP(qtde_pedida),
+                0
+            ) AS desvpad_z2,
+
+            CASE
+                WHEN AVG(qtde_pedida) > 0
+                THEN
+                    COALESCE(
+                        STDDEV_POP(qtde_pedida),
+                        0
+                    ) /
+                    AVG(qtde_pedida)
+                ELSE 0
+            END AS cv_z2
+
+        FROM tb_A_nonsazon12_notrend_fase1
+        GROUP BY sku
+    """)
+
+    # adiciona colunas auxiliares
+
+    con.execute("""
+        ALTER TABLE tb_A_nonsazon12_notrend_fase1
+        ADD COLUMN media_z2 DOUBLE
+    """)
+
+    con.execute("""
+        ALTER TABLE tb_A_nonsazon12_notrend_fase1
+        ADD COLUMN desvpad_z2 DOUBLE
+    """)
+
+    con.execute("""
+        ALTER TABLE tb_A_nonsazon12_notrend_fase1
+        ADD COLUMN cv_z2 DOUBLE
+    """)
+
+    con.execute("""
+        ALTER TABLE tb_A_nonsazon12_notrend_fase1
+        ADD COLUMN zscore_z2 DOUBLE
+    """)
+
+    # carrega média, desvio e CV
+
+    con.execute("""
+        UPDATE tb_A_nonsazon12_notrend_fase1
+        SET
+            media_z2 = s.media_z2,
+            desvpad_z2 = s.desvpad_z2,
+            cv_z2 = s.cv_z2
+        FROM tb_zscore2_stats s
+        WHERE tb_A_nonsazon12_notrend_fase1.sku = s.sku
+    """)
+
+    # calcula zscore
+
+    con.execute("""
+        UPDATE tb_A_nonsazon12_notrend_fase1
+        SET zscore_z2 =
+            CASE
+                WHEN desvpad_z2 <= 0 THEN 0
+                ELSE
+                    (qtde_pedida - media_z2)
+                    /
+                    desvpad_z2
+            END
+    """)
+
+    # segunda correção
+    # somente para séries muito erráticas
+
+    con.execute("""
+        UPDATE tb_A_nonsazon12_notrend_fase1
+        SET qtde_pedida =
+            media_z2
+            + (2 * desvpad_z2)
+
+        WHERE
+            cv_z2 > 1.50
+            AND
+            zscore_z2 > 3
+    """)
+
+    # limpeza de tabelas auxiliares
+
+    con.execute("DROP TABLE IF EXISTS tb_zscore2_stats")
+
+
+
     # ============================================================
     # Fase 2 — Aplicar fatores de suavização
     # ============================================================
